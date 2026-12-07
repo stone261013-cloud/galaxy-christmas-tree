@@ -10,6 +10,8 @@ const FIREWORK_SAMPLE_FILES = {
 };
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const IOS_SILENT_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAAAA';
 
 function decodeAudioCompat(ctx, arrayBuffer) {
   return new Promise((resolve, reject) => {
@@ -24,6 +26,7 @@ export class SoundEngine {
   constructor(options = {}) {
     this.onChange = options.onChange || (() => {});
     this.enabled = true;
+    this.readyToPlay = !options.deferStart;
     this.currentTrackIdx = 0;
     this.noteStep = 0;
     this.musicTimer = 0;
@@ -47,6 +50,7 @@ export class SoundEngine {
     this._lastLiftMs = 0;
     this.lastSparkMs = 0;
     this.sparkIndex = 0;
+    this._iosHtmlAudio = null;
   }
 
   get isPlaying() {
@@ -79,16 +83,58 @@ export class SoundEngine {
     return globalThis.AudioContext || globalThis.webkitAudioContext || null;
   }
 
+  _isIOS() {
+    const nav = globalThis.navigator;
+    if (!nav) return false;
+    const ua = nav.userAgent || '';
+    return /iPhone|iPad|iPod/i.test(ua) || (nav.platform === 'MacIntel' && (nav.maxTouchPoints || 0) > 1);
+  }
+
+  _configureAudioSession() {
+    try {
+      const session = globalThis.navigator?.audioSession;
+      if (session && session.type !== 'playback') {
+        session.type = 'playback';
+      }
+    } catch {}
+  }
+
+  _primeIOSAudio(ctx) {
+    if (!globalThis.navigator?.audioSession && typeof globalThis.Audio === 'function') {
+      try {
+        if (!this._iosHtmlAudio) {
+          const el = new globalThis.Audio(IOS_SILENT_WAV);
+          el.playsInline = true;
+          el.setAttribute?.('playsinline', '');
+          el.setAttribute?.('webkit-playsinline', '');
+          this._iosHtmlAudio = el;
+        }
+        const p = this._iosHtmlAudio.play?.();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {}
+    }
+    if (ctx && typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
+      try {
+        const silent = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch {}
+    }
+  }
+
   ensureAudio() {
     if (!this.ctx) {
       const AudioCtx = this._getAudioContextCtor();
       if (!AudioCtx) return null;
 
+      this._configureAudioSession();
       const ctx = new AudioCtx();
       this.ctx = ctx;
 
       ctx.addEventListener?.('statechange', () => {
-        if (this.enabled && ctx.state === 'running' && !this.suspendedByPage && !this.musicTimer) {
+        if (this.enabled && this.readyToPlay && ctx.state === 'running' && !this.suspendedByPage && !this.musicTimer) {
           this.startMusicPlayback();
         } else {
           this._emitChange();
@@ -308,7 +354,7 @@ export class SoundEngine {
 
   startMusicPlayback() {
     this.stopMusicPlayback();
-    if (!this.enabled || this.suspendedByPage || !this.ctx || this.ctx.state !== 'running') return;
+    if (!this.enabled || !this.readyToPlay || this.suspendedByPage || !this.ctx || this.ctx.state !== 'running') return;
 
     const track = this.currentTrack;
     const tick = () => {
@@ -458,12 +504,32 @@ export class SoundEngine {
     this.playBellNote(scale[this.sparkIndex++ % scale.length], 0.28, 0.08, 0, this.sfxGain);
   }
 
-  async unlock() {
+  markSceneReady() {
+    if (this.readyToPlay) return;
+    this.readyToPlay = true;
+    if (!this.enabled || this.suspendedByPage) return;
+    if (this.ctx?.state === 'running') {
+      if (!this.musicTimer) this.startMusicPlayback();
+      return;
+    }
+    this.unlock({ fromGesture: false });
+  }
+
+  async unlock({ fromGesture = true } = {}) {
     if (!this.enabled || this.suspendedByPage) return false;
     if (this.isPlaying) return true;
 
+    const isIOS = this._isIOS();
+    if (isIOS && !fromGesture && !this.ctx) {
+      return false;
+    }
+
+    this._configureAudioSession();
     const ctx = this.ensureAudio();
-    if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    if (isIOS && fromGesture && ctx && ctx.state !== 'running') {
+      this._primeIOSAudio(ctx);
+    }
+    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed' && typeof ctx.resume === 'function') {
       try {
         await ctx.resume();
       } catch {
@@ -471,7 +537,7 @@ export class SoundEngine {
       }
     }
     if (!this.enabled || this.suspendedByPage) return false;
-    if (ctx?.state === 'running' && !this.musicTimer) {
+    if (this.readyToPlay && ctx?.state === 'running' && !this.musicTimer) {
       this.startMusicPlayback();
     }
     this._emitChange();
@@ -482,8 +548,9 @@ export class SoundEngine {
     this.currentTrackIdx = (this.currentTrackIdx + 1) % CHRISTMAS_TRACKS.length;
     this.noteStep = 0;
     this.enabled = true;
+    this.readyToPlay = true;
     this.stopMusicPlayback();
-    await this.unlock();
+    await this.unlock({ fromGesture: true });
     if (this.enabled && this.ctx?.state === 'running' && !this.musicTimer) {
       this.startMusicPlayback();
     }
@@ -500,7 +567,8 @@ export class SoundEngine {
     }
 
     this.enabled = true;
-    await this.unlock();
+    this.readyToPlay = true;
+    await this.unlock({ fromGesture: true });
     return this.isPlaying;
   }
 
@@ -519,12 +587,13 @@ export class SoundEngine {
     }
 
     if (this.enabled) {
-      if (this.ctx && typeof this.ctx.resume === 'function') {
+      this._configureAudioSession();
+      if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed' && typeof this.ctx.resume === 'function') {
         try {
           await this.ctx.resume();
         } catch {}
       }
-      if (this.ctx?.state === 'running') {
+      if (this.readyToPlay && this.ctx?.state === 'running') {
         this.startMusicPlayback();
       }
     }
@@ -533,6 +602,7 @@ export class SoundEngine {
 
   dispose() {
     this.stopMusicPlayback();
+    this._iosHtmlAudio = null;
     globalThis.clearTimeout(this._preloadTimer);
     this._preloadTimer = 0;
     globalThis.clearTimeout(this._duckRestoreTimer);

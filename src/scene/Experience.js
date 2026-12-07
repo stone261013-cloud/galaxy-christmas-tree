@@ -85,6 +85,8 @@ export class Experience {
     this.onSpark = options.onSpark || (() => {});
     this.onCanvasTap = options.onCanvasTap || (() => {});
     this.onIntroStart = options.onIntroStart || (() => {});
+    this.onFirstFrame = options.onFirstFrame || (() => {});
+    this._firstFrameRendered = false;
     this.onIntroReveal = options.onIntroReveal || (() => {});
     this.onIntroComplete = options.onIntroComplete || (() => {});
     this.onFocusChange = options.onFocusChange || (() => {});
@@ -1023,6 +1025,10 @@ export class Experience {
         this.hoveredPhotoId
       );
       this._renderFrame();
+      if (!this._firstFrameRendered) {
+        this._firstFrameRendered = true;
+        this.onFirstFrame();
+      }
 
       // 每 500ms 刷新一次 FPS
       this.fpsFrames++;

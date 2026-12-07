@@ -448,3 +448,105 @@ test('pending pre-gesture resume does not deadlock subsequent user-gesture toggl
   assert.equal(engine.isPlaying, false);
   assert.equal(engine.isPendingUnlock, false);
 });
+
+test('deferStart waits for markSceneReady() before playing music even if unlocked early', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const log = { instances: [], oscillators: [], filters: [], buffersStarted: 0, resumes: 0, suspends: 0 };
+  globalThis.AudioContext = createFakeAudioContextClass(log);
+  t.after(() => {
+    delete globalThis.AudioContext;
+  });
+
+  const engine = new SoundEngine({ deferStart: true });
+  t.after(() => engine.dispose());
+
+  // Early user tap unlocks AudioContext during loading without starting music yet
+  const playingEarly = await engine.unlock({ fromGesture: true });
+  assert.equal(playingEarly, false);
+  assert.equal(engine.ctx.state, 'running');
+  assert.equal(engine.isPlaying, false);
+  assert.equal(log.oscillators.length, 0);
+
+  // First rendered particle frame triggers markSceneReady() and starts playback immediately
+  engine.markSceneReady();
+  assert.equal(engine.isPlaying, true);
+  assert.ok(log.oscillators.length > 0);
+});
+
+test('iOS unlock configures playback audioSession, resumes interrupted state, and falls back to silent HTML Audio on older iOS', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const setMockNavigator = (value) => {
+    Object.defineProperty(globalThis, 'navigator', {
+      value,
+      configurable: true,
+      writable: true,
+    });
+  };
+  t.after(() => {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+    delete globalThis.AudioContext;
+    delete globalThis.Audio;
+  });
+
+  // Part A: iOS 17+ with navigator.audioSession & interrupted Web Audio state
+  const log = { instances: [], oscillators: [], filters: [], buffersStarted: 0, bufferStarts: [], resumes: 0, suspends: 0 };
+  const BaseCtx = createFakeAudioContextClass(log);
+  globalThis.AudioContext = class InterruptedIOSContext extends BaseCtx {
+    constructor() {
+      super();
+      this.state = 'interrupted';
+    }
+  };
+  const iosSession = { type: 'ambient' };
+  setMockNavigator({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+    audioSession: iosSession,
+  });
+
+  const engineA = new SoundEngine();
+  t.after(() => engineA.dispose());
+
+  // Pre-gesture unlock on iOS skips creating a dead locked AudioContext
+  assert.equal(await engineA.unlock({ fromGesture: false }), false);
+  assert.equal(log.instances.length, 0);
+
+  // First gesture configures playback session (bypasses silent switch), primes buffer, and resumes interrupted state
+  assert.equal(await engineA.unlock({ fromGesture: true }), true);
+  assert.equal(iosSession.type, 'playback');
+  assert.equal(log.instances.length, 1);
+  assert.equal(log.resumes, 1);
+  assert.ok(log.buffersStarted >= 1);
+  assert.equal(engineA.ctx.state, 'running');
+  assert.equal(engineA.isPlaying, true);
+
+  // Part B: Older iOS (< 17) without navigator.audioSession uses silent HTML5 Audio fallback
+  const htmlPlays = [];
+  globalThis.Audio = class FakeIOSHtmlAudio {
+    constructor(src) {
+      this.src = src;
+      this.playsInline = false;
+      this.attrs = {};
+    }
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    }
+    play() {
+      htmlPlays.push(this);
+      return Promise.resolve();
+    }
+  };
+  setMockNavigator({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+  });
+
+  const engineB = new SoundEngine();
+  t.after(() => engineB.dispose());
+
+  assert.equal(await engineB.unlock({ fromGesture: true }), true);
+  assert.equal(htmlPlays.length, 1);
+  assert.equal(htmlPlays[0].playsInline, true);
+  assert.match(htmlPlays[0].src, /^data:audio\/wav;base64,/);
+  assert.equal(engineB.isPlaying, true);
+});

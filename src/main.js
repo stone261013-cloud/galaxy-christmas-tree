@@ -49,17 +49,21 @@ function showFatalError(msg) {
 }
 
 async function start() {
-  const sound = new SoundEngine();
+  const sound = new SoundEngine({ deferStart: true });
   const tryUnlockAudio = (e) => {
     if (e.target?.closest?.('#btn-sound, #btn-music-next')) return;
-    sound.unlock();
+    sound.unlock({ fromGesture: true });
   };
   for (const evt of ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown']) {
     window.addEventListener(evt, tryUnlockAudio, { capture: true, passive: true });
   }
-  document.addEventListener('WeixinJSBridgeReady', () => sound.unlock(), { once: true });
+  const unlockInWeChat = () => sound.unlock({ fromGesture: true });
+  if (typeof window.WeixinJSBridge?.invoke === 'function') {
+    window.WeixinJSBridge.invoke('getNetworkType', {}, unlockInWeChat);
+  } else {
+    document.addEventListener('WeixinJSBridgeReady', unlockInWeChat, { once: true });
+  }
   document.addEventListener('visibilitychange', () => sound.setPageHidden(document.hidden));
-  sound.unlock();
 
   if (sharedId !== null) {
     errorTitle.textContent = '正在打开圣诞树分享';
@@ -81,6 +85,12 @@ async function start() {
     onError: (msg) => showFatalError(msg),
     onSpark: () => sound.playSpark((experience._ndc?.x || 0) * 0.65),
     onFireworkSound: (type, detail) => sound.playFireworkEvent(type, detail),
+    onFirstFrame: () => {
+      sound.markSceneReady();
+      setTimeout(() => {
+        if (sound.isPendingUnlock) controls?.showAutoplayHint();
+      }, 180);
+    },
     onIntroStart: () => {
       document.body.classList.add('intro-pending');
       controls?.cancelIntroPoetry();
@@ -144,9 +154,6 @@ async function start() {
     onOpeningPlaybackChange: syncPlayback,
   });
 
-  setTimeout(() => {
-    if (sound.isPendingUnlock) controls.showAutoplayHint();
-  }, 180);
   landscape = setupMobileLandscape(
     document.getElementById('btn-landscape'),
     document.getElementById('btn-toolbar-landscape'),
