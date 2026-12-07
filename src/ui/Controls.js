@@ -26,10 +26,11 @@ const DEFAULT_BLESSING = {
 };
 
 export class Controls {
-  constructor({ experience, handController, photoStore, sharedTree, onOpeningPlaybackChange }) {
+  constructor({ experience, handController, photoStore, sharedTree, sound = null, onOpeningPlaybackChange }) {
     this.experience = experience;
     this.handController = handController;
     this.photoStore = photoStore;
+    this.sound = sound;
     this.shared = Boolean(sharedTree);
     this.openingPlaying = false;
     this.onOpeningPlaybackChange = onOpeningPlaybackChange;
@@ -50,6 +51,8 @@ export class Controls {
     this.btnFull = document.getElementById('btn-full');
     this.btnToolbarHide = document.getElementById('btn-toolbar-hide');
     this.btnToolbarShow = document.getElementById('btn-toolbar-show');
+    this.btnSound = document.getElementById('btn-sound');
+    this.btnMusicNext = document.getElementById('btn-music-next');
     this.toolbarHidden = false;
 
     this.photoInput = document.getElementById('photo-input');
@@ -82,7 +85,8 @@ export class Controls {
     this.poetryRunId = 0;
     this.finale = new BlessingFinale(
       document.getElementById('blessing-finale'),
-      () => this.experience.targetTheme
+      () => this.experience.targetTheme,
+      (type, detail) => this.sound?.playFireworkEvent(type, detail)
     );
     this.plainFireworksActive = false;
     this._fontPreloadKey = '';
@@ -113,6 +117,8 @@ export class Controls {
     this.syncRotateUI();
     this.syncModeUI();
     this.syncFullscreenUI();
+    this.syncSoundUI();
+    this.sound?.setOnChange?.(() => this.syncSoundUI());
     if (sharedTree) {
       document.body.classList.add('shared-mode');
       this.experience.setTheme(sharedTree.themeId);
@@ -407,6 +413,7 @@ export class Controls {
       btn.addEventListener('click', () => {
         this.experience.setTheme(id);
         this.applyThemeUI(id);
+        this.sound?.playSfx('theme');
       });
       this.themeGroup.appendChild(btn);
       this.themeButtons.set(id, btn);
@@ -415,6 +422,7 @@ export class Controls {
 
   _initHintText() {
     this._hintTipTimer = 0;
+    this._autoplayHintActive = false;
     this._updateHintText = () => {
       this.viewportW = this.experience.canvas.clientWidth || window.innerWidth;
       this.viewportH = this.experience.canvas.clientHeight || window.innerHeight;
@@ -433,21 +441,33 @@ export class Controls {
     window.addEventListener('resize', this._updateHintText);
   }
 
+  _showToast(message, durationMs = 2600) {
+    if (!this.hintEl || !message) return;
+    clearTimeout(this._hintTipTimer);
+    this._autoplayHintActive = false;
+    this.hintEl.textContent = message;
+    this.hintEl.classList.add('is-toast');
+    this._hintTipTimer = setTimeout(() => {
+      this._autoplayHintActive = false;
+      this.hintEl.classList.remove('is-toast');
+      this._updateHintText?.();
+    }, durationMs);
+  }
+
+  showAutoplayHint() {
+    if (!this.sound?.isPendingUnlock) return;
+    this._showToast('音乐已默认开启 · 点击任意处开始播放', 4200);
+    this._autoplayHintActive = true;
+  }
+
   _showFullscreenFallbackTip() {
-    if (!this.hintEl) return;
     const ua = navigator?.userAgent || '';
     const message = /MicroMessenger/i.test(ua)
       ? '微信内不支持网页全屏，请点右上角「···」用浏览器打开'
       : /iPhone|iPod/i.test(ua)
         ? 'iPhone 浏览器不支持按钮全屏，可「添加到主屏幕」或隐藏工具栏'
         : '当前浏览器不支持网页全屏';
-    clearTimeout(this._hintTipTimer);
-    this.hintEl.textContent = message;
-    this.hintEl.classList.add('is-toast');
-    this._hintTipTimer = setTimeout(() => {
-      this.hintEl.classList.remove('is-toast');
-      this._updateHintText?.();
-    }, 4500);
+    this._showToast(message, 4500);
   }
 
   applyThemeUI(themeId) {
@@ -747,6 +767,39 @@ export class Controls {
     this.btnFull.setAttribute('aria-label', active ? '退出全屏' : '切换全屏');
   }
 
+  syncSoundUI() {
+    const playing = Boolean(this.sound?.isPlaying);
+    const pending = Boolean(this.sound?.isPendingUnlock);
+    const on = playing || pending;
+    const trackName = this.sound?.currentTrack?.name || '';
+    if (this.btnSound) {
+      this.btnSound.classList.toggle('active', playing);
+      this.btnSound.classList.toggle('pending', pending);
+      this.btnSound.setAttribute('aria-pressed', String(on));
+      this.btnSound.setAttribute(
+        'aria-label',
+        playing ? '关闭音乐与音效' : pending ? '音乐已默认开启，点击开始播放' : '开启音乐与音效'
+      );
+      this.btnSound.title = pending
+        ? `音乐已默认开启，点击开始播放${trackName ? ` · ${trackName}` : ''} (M)`
+        : `${playing ? '关闭' : '开启'}音乐与音效${trackName ? ` · ${trackName}` : ''} (M)`;
+    }
+    if (playing && this._autoplayHintActive && this.hintEl?.classList.contains('is-toast')) {
+      this._autoplayHintActive = false;
+      clearTimeout(this._hintTipTimer);
+      this.hintEl.classList.remove('is-toast');
+      this._updateHintText?.();
+    }
+    if (this.btnMusicNext) {
+      this.btnMusicNext.title = `切换内置曲目${trackName ? `：${trackName}` : ''} (N)`;
+    }
+  }
+
+  async _switchTrack() {
+    const track = await this.sound?.nextTrack();
+    if (track?.name) this._showToast(`正在播放：${track.name}`);
+  }
+
   _toggleFullscreen() {
     if (getFullscreenElement()) {
       exitFullscreen();
@@ -792,6 +845,7 @@ export class Controls {
       const nextMode = this.experience.mode === 'TREE' ? 'SCATTER' : 'TREE';
       this.experience.setMode(nextMode);
       this.syncModeUI();
+      this.sound?.playSfx(nextMode === 'SCATTER' ? 'explode' : 'gather');
     });
     this.btnPhotoFireworks.addEventListener('click', () => {
       if (this.experience.photoFireworks.playing) {
@@ -907,8 +961,10 @@ export class Controls {
     });
 
     this.btnReset.addEventListener('click', () => {
+      const prevMode = this.experience.mode;
       this.experience.resetView();
       this.syncModeUI();
+      if (prevMode !== 'TREE') this.sound?.playSfx('gather');
     });
 
     this.btnFull.addEventListener('click', () => this._toggleFullscreen());
@@ -916,6 +972,8 @@ export class Controls {
     document.addEventListener('webkitfullscreenchange', () => this.syncFullscreenUI());
     this.btnToolbarHide?.addEventListener('click', () => this.setToolbarHidden(true));
     this.btnToolbarShow?.addEventListener('click', () => this.setToolbarHidden(false));
+    this.btnSound?.addEventListener('click', () => this.sound?.toggle());
+    this.btnMusicNext?.addEventListener('click', () => this._switchTrack());
 
     this.greetingEl.addEventListener('click', () => this._beginEditGreeting());
     this.greetingEl.addEventListener('blur', () => this._finishEditGreeting(true));
@@ -960,14 +1018,20 @@ export class Controls {
         this.experience.setAutoRotate(!this.experience.autoRotate);
         this.syncRotateUI();
       } else if (k === 'x' || k === '2') {
-        this.experience.setMode(this.experience.mode === 'TREE' ? 'SCATTER' : 'TREE');
+        const nextMode = this.experience.mode === 'TREE' ? 'SCATTER' : 'TREE';
+        this.experience.setMode(nextMode);
         this.syncModeUI();
+        this.sound?.playSfx(nextMode === 'SCATTER' ? 'explode' : 'gather');
       } else if (k === 't' || k === '1') {
+        const prevMode = this.experience.mode;
         this.experience.setMode('TREE');
         this.syncModeUI();
+        if (prevMode !== 'TREE') this.sound?.playSfx('gather');
       } else if (k === 'r') {
+        const prevMode = this.experience.mode;
         this.experience.resetView();
         this.syncModeUI();
+        if (prevMode !== 'TREE') this.sound?.playSfx('gather');
       } else if (k === 'i') {
         this.experience.replayIntro();
         this.syncModeUI();
@@ -982,6 +1046,10 @@ export class Controls {
         this._toggleFullscreen();
       } else if (k === 'h') {
         this.setToolbarHidden(!this.toolbarHidden);
+      } else if (k === 'm') {
+        this.sound?.toggle();
+      } else if (k === 'n') {
+        this._switchTrack();
       }
     });
   }

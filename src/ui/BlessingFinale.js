@@ -225,10 +225,25 @@ function drawBlessing(ctx, labels, width, age, alpha, reduced, theme, sprite) {
   }
 }
 
+function emitBurstSound(burst, elapsed, isCenter, onSound) {
+  const age = elapsed - burst.start;
+  if (age < -0.56 || age >= BURST_SECONDS) return;
+  const pan = Math.max(-0.75, Math.min(0.75, (burst.x - 0.5) * 1.5));
+  if (!burst.launched) {
+    burst.launched = true;
+    onSound('launch', { pan, big: isCenter });
+  }
+  if (age >= 0 && !burst.bursted) {
+    burst.bursted = true;
+    onSound('burst', { pan, big: isCenter });
+  }
+}
+
 export class BlessingFinale {
-  constructor(canvas, getTheme) {
+  constructor(canvas, getTheme, onSound = () => {}) {
     this.canvas = canvas;
     this.getTheme = getTheme;
+    this.onSound = onSound;
     this.frame = 0;
   }
 
@@ -274,6 +289,7 @@ export class BlessingFinale {
     let height = 0;
     let labels, previous, theme, letterSpark;
     let elapsed = 0;
+    let textChimed = false;
     const render = (now) => {
       if (previous !== undefined) elapsed += Math.min(0.12, (now - previous) / 1000);
       previous = now;
@@ -307,11 +323,19 @@ export class BlessingFinale {
       const age = elapsed - textStart;
       ctx.globalCompositeOperation = reduced ? 'source-over' : 'lighter';
       if (centerBurst) {
-        for (const burst of bursts) drawBurst(ctx, burst, elapsed, width, height);
+        for (const burst of bursts) {
+          emitBurstSound(burst, elapsed, false, this.onSound);
+          drawBurst(ctx, burst, elapsed, width, height);
+        }
         const radius = Math.min(width * 0.47, height * 0.59, 460);
+        emitBurstSound(centerBurst, elapsed, true, this.onSound);
         drawBurst(ctx, centerBurst, elapsed, width, height, radius);
       }
       if (age >= 0) {
+        if (!textChimed) {
+          textChimed = true;
+          this.onSound('chime');
+        }
         const ignition = reduced ? 1 : 0.48 + 0.52 * unit(age / 0.22);
         const alpha = ignition * unit((TEXT_SECONDS - age) / 1.05);
         drawBlessing(ctx, labels, width, age, alpha, reduced, theme, letterSpark);

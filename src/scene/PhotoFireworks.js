@@ -311,10 +311,17 @@ class PhotoFirework {
       texture.needsUpdate = true;
       this.detail.material.uniforms.u_image.value = texture;
     }
-    this.shot = { age: 0, aspect: cloud.aspect, cols: cloud.width, rows: cloud.height };
+    this.shot = {
+      age: 0,
+      aspect: cloud.aspect,
+      cols: cloud.width,
+      rows: cloud.height,
+      launched: false,
+      bursted: false,
+    };
   }
 
-  update(dt, width, height, accent, slot, slots, mobile) {
+  update(dt, width, height, accent, slot, slots, mobile, onSound) {
     const shot = this.shot;
     if (!shot) return false;
     shot.age += dt;
@@ -323,6 +330,15 @@ class PhotoFirework {
       return false;
     }
     const box = fireworkPhotoLayout(width, height, shot.aspect, slot, slots, mobile);
+    const pan = width > 0 ? Math.max(-0.75, Math.min(0.75, (box.x / width - 0.5) * 1.5)) : 0;
+    if (!shot.launched) {
+      shot.launched = true;
+      onSound?.('launch', { pan, big: slots === 1 });
+    }
+    if (shot.age >= LAUNCH_SECONDS && !shot.bursted) {
+      shot.bursted = true;
+      onSound?.('burst', { pan, big: slots === 1 });
+    }
     const units = VIEW_HEIGHT / height;
     const compact = width / height < PHOTO_CUTOFF;
     const sparkHalfWidth = compact ? width / 2 : width / (2 * slots);
@@ -355,10 +371,16 @@ class PhotoFirework {
 }
 
 export class PhotoFireworks {
-  constructor(onChange = () => {}, decode = loadPhoto, playWithoutPhotos = complete => complete()) {
+  constructor(
+    onChange = () => {},
+    decode = loadPhoto,
+    playWithoutPhotos = complete => complete(),
+    onSound = () => {}
+  ) {
     this.onChange = onChange;
     this.decode = decode;
     this.playWithoutPhotos = playWithoutPhotos;
+    this.onSound = onSound;
     this.run = null;
     this.slots = [];
     this.scene = new THREE.Scene();
@@ -468,7 +490,7 @@ export class PhotoFireworks {
 
     let visible = false;
     for (const [slot, firework] of run.slots.entries()) {
-      if (firework.update(dt, width, height, accent, slot, count, mobile)) visible = true;
+      if (firework.update(dt, width, height, accent, slot, count, mobile, this.onSound)) visible = true;
     }
     if (!visible && run.group && !run.group.photos.length) run.group = null;
     this.scene.visible = visible;

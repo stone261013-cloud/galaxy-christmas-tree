@@ -91,6 +91,7 @@ export class Experience {
     this.onReticleUpdate = options.onReticleUpdate || (() => {});
     this.onPhotoFireworksChange = options.onPhotoFireworksChange || (() => {});
     this.playFireworksWithoutPhotos = options.playFireworksWithoutPhotos || (complete => complete());
+    this.onFireworkSound = options.onFireworkSound || (() => {});
 
     this.mobile =
       window.matchMedia('(pointer: coarse)').matches ||
@@ -217,7 +218,7 @@ export class Experience {
         this.cancelCountdown();
       }
       this.onPhotoFireworksChange(playing, failed);
-    }, undefined, this.playFireworksWithoutPhotos);
+    }, undefined, this.playFireworksWithoutPhotos, this.onFireworkSound);
 
     this.scene.add(this.treeParticles.group);
     this.scene.add(this.ribbonMesh.mesh);

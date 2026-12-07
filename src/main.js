@@ -3,6 +3,7 @@ import { Experience } from './scene/Experience.js';
 import { HandController } from './interaction/HandController.js';
 import { Controls } from './ui/Controls.js';
 import { setupMobileLandscape } from './ui/MobileLandscape.js';
+import { SoundEngine } from './audio/SoundEngine.js';
 import { PhotoStore } from './storage/PhotoStore.js';
 import { readTreeShare, treeShareUrl } from './storage/TreeShare.js';
 
@@ -48,6 +49,18 @@ function showFatalError(msg) {
 }
 
 async function start() {
+  const sound = new SoundEngine();
+  const tryUnlockAudio = (e) => {
+    if (e.target?.closest?.('#btn-sound, #btn-music-next')) return;
+    sound.unlock();
+  };
+  for (const evt of ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(evt, tryUnlockAudio, { capture: true, passive: true });
+  }
+  document.addEventListener('WeixinJSBridgeReady', () => sound.unlock(), { once: true });
+  document.addEventListener('visibilitychange', () => sound.setPageHidden(document.hidden));
+  sound.unlock();
+
   if (sharedId !== null) {
     errorTitle.textContent = '正在打开圣诞树分享';
     errorText.textContent = '正在读取照片和祝福…';
@@ -66,6 +79,8 @@ async function start() {
   const experience = new Experience(canvas, {
     onStatus: (info) => controls?.updateStatus(info),
     onError: (msg) => showFatalError(msg),
+    onSpark: () => sound.playSpark((experience._ndc?.x || 0) * 0.65),
+    onFireworkSound: (type, detail) => sound.playFireworkEvent(type, detail),
     onIntroStart: () => {
       document.body.classList.add('intro-pending');
       controls?.cancelIntroPoetry();
@@ -77,7 +92,10 @@ async function start() {
       syncPlayback();
       handController.schedulePreload();
     },
-    onFocusChange: () => controls?.syncModeUI(),
+    onFocusChange: (photoId) => {
+      controls?.syncModeUI();
+      if (photoId) sound.playSfx('flip');
+    },
     onReticleUpdate: (st) => controls?.updateReticle(st),
     onCanvasTap: () => landscape?.toggleControls(),
     onPhotoFireworksChange: (playing, failed) => {
@@ -99,6 +117,7 @@ async function start() {
       if (experience.mode !== mode) {
         experience.setMode(mode);
         controls?.syncModeUI();
+        sound.playSfx(mode === 'SCATTER' ? 'explode' : 'gather');
       }
     },
     hasPhotos: () =>
@@ -116,7 +135,18 @@ async function start() {
     },
   });
 
-  controls = new Controls({ experience, handController, photoStore, sharedTree, onOpeningPlaybackChange: syncPlayback });
+  controls = new Controls({
+    experience,
+    handController,
+    photoStore,
+    sharedTree,
+    sound,
+    onOpeningPlaybackChange: syncPlayback,
+  });
+
+  setTimeout(() => {
+    if (sound.isPendingUnlock) controls.showAutoplayHint();
+  }, 180);
   landscape = setupMobileLandscape(
     document.getElementById('btn-landscape'),
     document.getElementById('btn-toolbar-landscape'),
