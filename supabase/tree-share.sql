@@ -221,8 +221,8 @@ begin
       if b.used_bytes + b.reserved_bytes + amount > 20000000 then
         raise exception '此匿名浏览器累计分享超过 20MB';
       end if;
-      if g.used_bytes + g.reserved_bytes + amount > 200000000 then
-        raise exception '全站分享空间达到 200MB 上限';
+      if g.used_bytes + g.reserved_bytes + amount > 500000000 then
+        raise exception '全站分享空间达到 500MB 上限';
       end if;
 
       update public.tree_share_capacity
@@ -449,7 +449,7 @@ begin
     'browserLimit', 20000000,
     'globalUsed', g.used_bytes,
     'globalReserved', g.reserved_bytes,
-    'globalLimit', 200000000,
+    'globalLimit', 500000000,
     'clearing', b.clearing,
     'cleanupPending',
       exists (select 1 from public.tree_share_cleanup where owner_id = browser and not done)
