@@ -158,6 +158,11 @@ export class Experience {
     this.dragging = new Map();
     this.lastPinchDist = 0;
     this.pointerDownMeta = null;
+    this._handDetected = false;
+    this._handSmoothX = null;
+    this._handSmoothY = null;
+    this._handMovingX = false;
+    this._handMovingY = false;
 
     this._tmpVec = new THREE.Vector3();
     this._crownVec = new THREE.Vector3(0, 9.93, 0);
@@ -589,23 +594,64 @@ export class Experience {
       this.onReticleUpdate({ visible: false });
     }
 
-    if (!hand || !hand.detected) return;
-    // 瞄准和捏合期间暂停手势带动的镜头旋转与缩放。
-    if (this.mode === 'FOCUS' || hand.pinching || (showReticle && (hand.aimFrozen || this.hoveredPhotoId))) return;
-    const dead = 0.17;
-    const yawSpeed = 1.25;
-    const pitchSpeed = 0.78;
-    if (Math.abs(hand.x) > dead) {
-      const excess = Math.pow(Math.abs(hand.x) - dead, 1.12);
-      this.targetYaw -= Math.sign(hand.x) * excess * yawSpeed * dt;
+    if (!hand || !hand.detected) {
+      this._handDetected = false;
+      this._handSmoothX = null;
+      this._handSmoothY = null;
+      this._handMovingX = false;
+      this._handMovingY = false;
+      return;
     }
-    if (Math.abs(hand.y) > dead) {
-      const excess = Math.pow(Math.abs(hand.y) - dead, 1.12);
-      this.targetPitch = clamp(
-        this.targetPitch + Math.sign(hand.y) * excess * pitchSpeed * dt,
-        -0.08,
-        1.12
-      );
+    this._handDetected = true;
+    // 瞄准和捏合期间暂停手势带动的镜头旋转与缩放，并同步锚点避免松手跳变。
+    if (this.mode === 'FOCUS' || hand.pinching || (showReticle && (hand.aimFrozen || this.hoveredPhotoId))) {
+      this._handSmoothX = hand.x;
+      this._handSmoothY = hand.y;
+      this._handMovingX = false;
+      this._handMovingY = false;
+      return;
+    }
+    if (this._handSmoothX == null || this._handSmoothY == null) {
+      this._handSmoothX = hand.x;
+      this._handSmoothY = hand.y;
+      this._handMovingX = false;
+      this._handMovingY = false;
+    } else {
+      const startDead = 0.016;
+      const stopDead = 0.002;
+      const yawGain = 2.72;
+      const pitchGain = 0.98;
+      const follow = 1 - Math.exp(-dt * 18);
+
+      const diffX = hand.x - this._handSmoothX;
+      if (!this._handMovingX && Math.abs(diffX) > startDead) {
+        this._handMovingX = true;
+      }
+      if (this._handMovingX) {
+        if (Math.abs(diffX) <= stopDead) {
+          this._handSmoothX = hand.x;
+          this._handMovingX = false;
+        } else {
+          const stepX = clamp(diffX * follow, -0.25, 0.25);
+          this._handSmoothX += stepX;
+          this.targetYaw -= stepX * yawGain;
+        }
+      }
+
+      const diffY = hand.y - this._handSmoothY;
+      if (!this._handMovingY && Math.abs(diffY) > startDead) {
+        this._handMovingY = true;
+      }
+      if (this._handMovingY) {
+        if (Math.abs(diffY) <= stopDead) {
+          this._handSmoothY = hand.y;
+          this._handMovingY = false;
+        } else {
+          const stepY = clamp(diffY * follow, -0.25, 0.25);
+          this._handSmoothY += stepY;
+          this.targetPitch = clamp(this.targetPitch + stepY * pitchGain, -0.08, 1.12);
+        }
+      }
     }
     if (hand.zoomFactor !== null && hand.zoomFactor !== undefined && this.mode !== 'FOCUS') {
       const desiredDist = 33.5 - hand.zoomFactor * (33.5 - 16.0);
@@ -984,7 +1030,7 @@ export class Experience {
         }
       }
 
-      if (!this.dragging.size && this.autoRotate && this.mode !== 'FOCUS' && !this.hoveredPhotoId) {
+      if (!this.dragging.size && !this._handDetected && this.autoRotate && this.mode !== 'FOCUS' && !this.hoveredPhotoId) {
         const rotSpeed = this.mode === 'SCATTER' ? 0.045 : 0.08;
         this.targetYaw += dt * rotSpeed;
       }

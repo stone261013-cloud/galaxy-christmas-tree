@@ -69,7 +69,7 @@ export class HandController {
     this.mobile =
       window.matchMedia('(pointer: coarse)').matches ||
       Math.min(window.innerWidth, window.innerHeight) < 650;
-    this.adaptiveInterval = this.mobile ? 140 : 100;
+    this.adaptiveInterval = this.mobile ? 70 : 40;
   }
 
   setPreviewVisible(visible) {
@@ -260,8 +260,8 @@ export class HandController {
         const t0 = performance.now();
         const res = this.handLandmarker.detectForVideo(this.video, now);
         const inferMs = performance.now() - t0;
-        const baseInterval = this.mobile ? 140 : 100;
-        this.adaptiveInterval = Math.min(240, Math.max(baseInterval, inferMs * 3.5));
+        const baseInterval = this.mobile ? 70 : 40;
+        this.adaptiveInterval = Math.min(180, Math.max(baseInterval, inferMs * 2.2));
 
         const landmarks = res?.landmarks?.[0] || null;
         this._processLandmarks(landmarks, now);
@@ -301,8 +301,8 @@ export class HandController {
       this.handState.x = rawX;
       this.handState.y = rawY;
     } else {
-      this.handState.x += (rawX - this.handState.x) * 0.42;
-      this.handState.y += (rawY - this.handState.y) * 0.42;
+      this.handState.x += (rawX - this.handState.x) * 0.82;
+      this.handState.y += (rawY - this.handState.y) * 0.82;
     }
     this.handState.detected = true;
 
@@ -493,7 +493,7 @@ export class HandController {
     this.hadSkeleton = false;
     this.lastLabelText = '';
     this.lastLabelDetected = null;
-    this.adaptiveInterval = this.mobile ? 140 : 100;
+    this.adaptiveInterval = this.mobile ? 70 : 40;
 
     if (this.stream) {
       for (const track of this.stream.getTracks()) {

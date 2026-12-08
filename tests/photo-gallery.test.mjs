@@ -358,3 +358,81 @@ test('a steady 3, 2, 1 gesture triggers fireworks once and resets on timeout or 
   pose(4, 9000);
   assert.ok(modes.includes('SCATTER'));
 });
+
+test('hand rotation moves smoothly across frames only when the hand moves and stops when still', () => {
+  const experience = Object.assign(Object.create(Experience.prototype), {
+    mode: 'TREE',
+    canvas: { clientWidth: 1280, clientHeight: 720 },
+    photoWall: { shouldRender: () => false },
+    _handAim: new THREE.Vector2(),
+    _reticleVisible: false,
+    _handDetected: false,
+    _handSmoothX: null,
+    _handSmoothY: null,
+    _handMovingX: false,
+    _handMovingY: false,
+    targetYaw: 0,
+    targetPitch: 0.36,
+    targetDistance: 24,
+    onReticleUpdate: () => {},
+  });
+
+  // Holding the hand still far off-center does not spin the camera
+  const hand = { detected: true, x: -0.8, y: 0.5, pointerX: 0.5, pointerY: 0.5, zoomFactor: null };
+  experience.applyHandInput(hand, 1 / 60);
+  experience.applyHandInput(hand, 1 / 60);
+  experience.applyHandInput(hand, 1 / 60);
+  assert.equal(experience._handDetected, true);
+  assert.equal(experience.targetYaw, 0);
+  assert.equal(experience.targetPitch, 0.36);
+
+  // Micro-jitter within the start deadzone is ignored
+  hand.x = -0.79;
+  hand.y = 0.51;
+  experience.applyHandInput(hand, 1 / 60);
+  assert.equal(experience.targetYaw, 0);
+  assert.equal(experience.targetPitch, 0.36);
+
+  // Moving the hand interpolates smoothly across 60fps frames instead of jumping in one step
+  hand.x = -0.5;
+  hand.y = 0.3;
+  experience.applyHandInput(hand, 1 / 60);
+  const firstYaw = experience.targetYaw;
+  assert.ok(firstYaw < -0.1 && firstYaw > -0.5);
+  experience.applyHandInput(hand, 1 / 60);
+  assert.ok(experience.targetYaw < firstYaw);
+
+  // After settling at the new hand position, holding still stops further rotation
+  for (let i = 0; i < 30; i++) experience.applyHandInput(hand, 1 / 60);
+  assert.ok(experience.targetYaw < -0.8);
+  assert.ok(experience.targetPitch < 0.36);
+  const stoppedYaw = experience.targetYaw;
+  const stoppedPitch = experience.targetPitch;
+  experience.applyHandInput(hand, 1 / 60);
+  experience.applyHandInput(hand, 1 / 60);
+  assert.equal(experience.targetYaw, stoppedYaw);
+  assert.equal(experience.targetPitch, stoppedPitch);
+
+  // Micro-jitter right after stopping still does not wake rotation
+  hand.x = -0.492;
+  experience.applyHandInput(hand, 1 / 60);
+  assert.equal(experience.targetYaw, stoppedYaw);
+
+  // Moving while pinching syncs anchor and does not jump on release
+  hand.pinching = true;
+  hand.x = 0.4;
+  experience.applyHandInput(hand, 1 / 60);
+  assert.equal(experience.targetYaw, stoppedYaw);
+  hand.pinching = false;
+  experience.applyHandInput(hand, 1 / 60);
+  assert.equal(experience.targetYaw, stoppedYaw);
+
+  // Losing detection clears hand state and re-entering at a new spot does not jump
+  hand.detected = false;
+  experience.applyHandInput(hand, 1 / 60);
+  assert.equal(experience._handDetected, false);
+  hand.detected = true;
+  hand.x = -0.6;
+  experience.applyHandInput(hand, 1 / 60);
+  assert.equal(experience.targetYaw, stoppedYaw);
+});
