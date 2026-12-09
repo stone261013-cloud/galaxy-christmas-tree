@@ -12,6 +12,38 @@ function element(tag, text, className) {
   return node;
 }
 
+function createUploadNoticeCard() {
+  const card = element('div', '', 'tree-share-uploading-card');
+  const head = element('div', '', 'tree-share-uploading-head');
+  const spinner = element('span', '', 'tree-share-spinner');
+  spinner.setAttribute('aria-hidden', 'true');
+  const progress = element('span', '正在准备上传…', 'tree-share-uploading-progress');
+  head.append(spinner, progress);
+
+  const notice = element('section', '', 'tree-share-notice');
+  notice.append(
+    element('strong', '开源说明与版权声明', 'tree-share-notice-title'),
+    element('p', '欢迎大家体验和使用本开源项目！如果喜欢这个项目，欢迎点一个 Star ⭐ 支持一下！'),
+  );
+
+  const tutorial = element('p');
+  tutorial.append(
+    '想查看项目演示效果和详细使用教程，欢迎关注我的抖音号：',
+    element('strong', 'Vvxxz1223', 'tree-share-notice-accent'),
+    '，抖音里有详细使用教程。',
+  );
+
+  const copyright = element('p');
+  copyright.append(
+    element('strong', '原创声明：', 'tree-share-notice-accent'),
+    '本项目代码与视觉/交互设计均为个人倾心打造。如需基于本项目进行二次创作、转载、视频展示或用于其他场景，请务必明确标注原创来源与作者信息（本 GitHub 仓库及抖音号 Vvxxz1223）；未经授权严禁抹除署名、倒卖或违规商用，侵权必究。',
+  );
+
+  notice.append(tutorial, copyright);
+  card.append(head, notice);
+  return { card, progress };
+}
+
 function button(text, onClick, className = 'tool-btn') {
   const node = element('button', text, className);
   node.type = 'button';
@@ -152,6 +184,7 @@ export class TreeShareDialog {
       grid.append(card);
       return checkbox;
     });
+    const form = element('div', '', 'tree-share-form');
     const actions = element('div', '', 'photo-modal-actions');
     const submit = button('上传并生成分享海报', async () => {
       const photos = tree.photos.filter((_, index) => choices[index].checked);
@@ -159,10 +192,14 @@ export class TreeShareDialog {
       saveSharerName(sharerName);
       submit.disabled = this.closeButton.disabled = sharerInput.disabled = true;
       choices.forEach((choice) => { choice.disabled = true; });
+      const { card, progress } = createUploadNoticeCard();
+      form.classList.add('hidden');
+      this.content.append(card);
+      this.status.textContent = '';
       try {
         const treeCanvas = tree.captureTree?.();
         const id = await createTreeShare({ ...tree, photos }, {
-          onProgress: (message) => { this.status.textContent = message; },
+          onProgress: (message) => { progress.textContent = message; },
         });
         await this.showLink(id, {
           greeting: tree.greeting,
@@ -173,6 +210,8 @@ export class TreeShareDialog {
           treeCanvas,
         });
       } catch (error) {
+        card.remove();
+        form.classList.remove('hidden');
         this.status.textContent = error.message;
       } finally {
         this.closeButton.disabled = sharerInput.disabled = false;
@@ -195,10 +234,11 @@ export class TreeShareDialog {
     grid.addEventListener('change', update);
     actions.append(submit);
     if (tree.photos.length) {
-      this.content.append(note, sharerField, grid, actions);
+      form.append(note, sharerField, grid, actions);
     } else {
-      this.content.append(note, sharerField, actions);
+      form.append(note, sharerField, actions);
     }
+    this.content.append(form);
     update();
   }
 
