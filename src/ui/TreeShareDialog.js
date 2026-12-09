@@ -29,14 +29,14 @@ function createUploadNoticeCard() {
   const tutorial = element('p');
   tutorial.append(
     '想查看项目演示效果和详细使用教程，欢迎关注我的抖音号：',
-    element('strong', 'Vvxxz1223', 'tree-share-notice-accent'),
+    element('strong', 'Vvxxx1223', 'tree-share-notice-accent'),
     '，抖音里有详细使用教程。',
   );
 
   const copyright = element('p');
   copyright.append(
     element('strong', '原创声明：', 'tree-share-notice-accent'),
-    '本项目代码与视觉/交互设计均为个人倾心打造。如需基于本项目进行二次创作、转载、视频展示或用于其他场景，请务必明确标注原创来源与作者信息（本 GitHub 仓库及抖音号 Vvxxz1223）；未经授权严禁抹除署名、倒卖或违规商用，侵权必究。',
+    '本项目代码与视觉/交互设计均为个人倾心打造。如需基于本项目进行二次创作、转载、视频展示或用于其他场景，请务必明确标注原创来源与作者信息（本 GitHub 仓库及抖音号 Vvxxx1223）；未经授权严禁抹除署名、倒卖或违规商用，侵权必究。',
   );
 
   notice.append(tutorial, copyright);
