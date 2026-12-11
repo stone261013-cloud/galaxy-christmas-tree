@@ -569,6 +569,12 @@ export class SoundEngine {
 
   async unlock({ fromGesture = true } = {}) {
     if (!this.enabled || this.suspendedByPage) return false;
+
+    // 必须在任何 await 之前同步调用 play()：
+    // 移动端（尤其 iOS / 微信）一旦先 await（比如等 AudioContext.resume），
+    // 浏览器会认为用户手势已经失效，play() 静默失败——表现就是「点了没声音，切歌才响」。
+    if (fromGesture) this._primeFilePlayback();
+
     if (this.isPlaying) return true;
 
     const isIOS = this._isIOS();
@@ -594,6 +600,25 @@ export class SoundEngine {
     }
     this._emitChange();
     return this.isPlaying;
+  }
+
+  /**
+   * 用户手势的同步栈里先把 <audio> 播起来。
+   * 只负责「解锁」，声音是否继续由 startMusicPlayback 接管。
+   */
+  _primeFilePlayback() {
+    const track = this.currentTrack;
+    if (!track?.src || typeof Audio === 'undefined') return;
+    if (!this._fileAudio) this.warmUpMusic();
+    const audio = this._fileAudio;
+    if (!audio) return;
+    const baseUrl = globalThis.location?.href || 'http://localhost/';
+    const url = new URL(track.src, baseUrl).href;
+    if (audio.src !== url) audio.src = url;
+    try {
+      const started = audio.play();
+      if (started?.catch) started.catch(() => {});
+    } catch {}
   }
 
   /**

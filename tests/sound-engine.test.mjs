@@ -647,3 +647,49 @@ test('warmUpMusic preloads the default mp3 before any user gesture', () => {
     else delete globalThis.Audio;
   }
 });
+test('unlock primes the mp3 element synchronously inside the user gesture', async (t) => {
+  const log = { instances: [], oscillators: [], filters: [], buffersStarted: 0 };
+  globalThis.AudioContext = createFakeAudioContextClass(log);
+  globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+  const created = [];
+  class FakeAudio {
+    constructor() {
+      this.loop = false;
+      this.preload = '';
+      this.playsInline = false;
+      this.volume = 1;
+      this.paused = true;
+      this.src = '';
+      this.playCalls = 0;
+      created.push(this);
+    }
+    load() {}
+    play() { this.playCalls += 1; this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+  }
+  globalThis.Audio = FakeAudio;
+  t.after(() => {
+    delete globalThis.AudioContext;
+    delete globalThis.localStorage;
+    delete globalThis.Audio;
+  });
+
+  const engine = new SoundEngine();
+  t.after(() => engine.dispose());
+  engine.setTrackById(DEFAULT_TRACK_ID);
+  engine.markSceneReady();
+
+  // 模拟用户手势：unlock 内部必须在 await 之前就把 play() 调掉
+  let callsDuringGesture = -1;
+  const originalPlay = FakeAudio.prototype.play;
+  FakeAudio.prototype.play = function patched() {
+    if (callsDuringGesture === -1) callsDuringGesture = this.playCalls + 1;
+    return originalPlay.call(this);
+  };
+  await engine.unlock({ fromGesture: true });
+  FakeAudio.prototype.play = originalPlay;
+
+  assert.equal(callsDuringGesture, 1, '手势栈内应当先同步调用一次 play()');
+  assert.equal(created.length, 1);
+  assert.match(created[0].src, /1000-winters\.mp3$/);
+});
