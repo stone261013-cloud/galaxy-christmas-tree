@@ -178,7 +178,9 @@ export class PhotoWall {
       const side = Math.min(img.width, img.height);
       const sx = (img.width - side) * 0.5;
       const sy = (img.height - side) * 0.5;
-      const outSize = Math.min(768, Math.max(256, side));
+      // 640 而不是 768：25 张照片的纹理显存从约 78MB 降到约 53MB，
+      // 手机上更不容易被系统回收（聚焦放大时略软，需要更清晰可改回 768）。
+      const outSize = Math.min(640, Math.max(256, side));
       const sq = document.createElement('canvas');
       sq.width = outSize;
       sq.height = outSize;

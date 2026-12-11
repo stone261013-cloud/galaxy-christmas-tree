@@ -14,15 +14,16 @@ const GREETING_STORAGE_KEY = 'galaxy_tree_greeting';
 const BLESSING_STORAGE_KEY = 'galaxy_tree_blessing';
 const DEFAULT_GREETING = 'Merry Christmas';
 
+/*
+ * 开场动画结束后，树身上会逐字打出用户写的那封祝福信。
+ * 默认文案已清空：首次打开看不到任何预置文字，点「祝福」自己写了才会出现。
+ * 想恢复作者原来那封，把 DEFAULT_BLESSING 填回去即可。
+ */
+export const blessingConfig = { introEnabled: true };
+
 const DEFAULT_BLESSING = {
-  to: 'TO: 亲爱的你',
-  lines: [
-    '圣诞快乐！',
-    '但愿这个冬天，爱与好运同在，',
-    '在无法预料的未来里，',
-    '我们平安就好。',
-    '祝眉目舒展，顺问冬安。',
-  ],
+  to: '',
+  lines: [],
 };
 
 export class Controls {
@@ -131,6 +132,11 @@ export class Controls {
       const makeTree = document.getElementById('make-own-tree');
       makeTree.href = treeShareUrl();
       makeTree.classList.remove('hidden');
+      // 手机上工具栏里的这个入口会被 CSS 藏掉，所以在照片弹窗里再放一个，
+      // 用户点「照片」发现自己改不了时，至少能看到「制作我的圣诞树」。
+      const inlineMake = document.getElementById('make-own-tree-inline');
+      if (inlineMake) inlineMake.href = treeShareUrl();
+      document.getElementById('shared-photo-actions')?.classList.remove('hidden');
       for (const photo of sharedTree.photos) {
         this.experience.photoWall.addPhoto({ id: photo.id, dataUrl: photo.url });
       }
@@ -293,6 +299,12 @@ export class Controls {
   }
 
   async playIntroPoetry() {
+    if (!blessingConfig.introEnabled) return;
+    // 默认文案已清空：一个字都没写、也没签名/烟花文字时，只要没有照片可放，
+    // 就整段跳过（不显示空白的信，也不占用开场播放状态）。
+    const b = this.blessing || {};
+    const hasText = Boolean(b.to || b.lines?.length || b.sender || b.fireworkText);
+    if (!hasText && !this.storedPhotosReady && !this.experience?.photoWall?.items?.length) return;
     if (
       !this.introPoetry || this.experience.mode !== 'TREE' || this.experience.photoFireworks.playing ||
       !this.blessingModal.classList.contains('hidden')
@@ -326,10 +338,12 @@ export class Controls {
       return id;
     };
 
-    this.introPoetry.classList.remove('hidden', 'is-fading');
-    requestAnimationFrame(() => {
-      if (runId === this.poetryRunId) this.introPoetry.classList.add('is-visible');
-    });
+    if (hasText) {
+      this.introPoetry.classList.remove('hidden', 'is-fading');
+      requestAnimationFrame(() => {
+        if (runId === this.poetryRunId) this.introPoetry.classList.add('is-visible');
+      });
+    }
 
     // 右侧祝福语逐字打印
     const cursor = document.createElement('span');
@@ -391,7 +405,7 @@ export class Controls {
           if (this.experience.mode === 'TREE') this.experience.startPhotoFireworks();
           this._setOpeningPlaying(false);
         });
-      }, 3000);
+      }, hasText ? 3000 : 400);
     }, lastCharacterAt);
   }
 
@@ -636,6 +650,9 @@ export class Controls {
 
   closePhotoModal() {
     this.photoModal.classList.add('hidden');
+    // 关掉面板就丢掉这批 <img>：否则 25 张 1024px 照片的解码位图会一直常驻，
+    // 手机上约 100MB，是 iOS 上被系统杀掉的常见原因。下次 open 时会重建。
+    this.photoGrid?.replaceChildren();
   }
 
   setCamCollapsed(collapsed) {
@@ -856,6 +873,7 @@ export class Controls {
     });
 
     this.selectQuality.addEventListener('change', (e) => {
+      this.experience.qualityLocked = true; // 用户手动选过画质，就不要自动降档覆盖他
       this.experience.setQuality(e.target.value);
     });
 
@@ -891,8 +909,10 @@ export class Controls {
         .split(/\r?\n/)
         .map((s) => s.trim())
         .filter(Boolean);
+      // 允许保存空内容：清空后开场就不再出现那封信（以前空值会退回默认文案）
       this.blessing = {
-        ...(to || lines.length ? { to, lines } : DEFAULT_BLESSING),
+        to,
+        lines,
         sender: this.inputBlessingSender.value.trim(),
         fireworkText: this.inputBlessingFirework.value.trim(),
       };

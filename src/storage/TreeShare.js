@@ -62,7 +62,22 @@ export function treeShareUrl(shareId, address = location.href) {
 
 export async function readTreeShare(shareId, { request = requestTreeShare } = {}) {
   if (!uuid.test(shareId)) throw new Error('分享链接无效，请扫描完整的二维码');
-  const { snapshot } = await request({ action: 'read', shareId });
+  // iOS 上页面切到后台、或弱网时 fetch 会被系统直接中断（Safari 报 "Fetch is aborted"），
+  // 用户看到的就是一片黑 + 一句英文。这里对「网络类」失败自动重试一次再判定失败。
+  let snapshot;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      ({ snapshot } = await request({ action: 'read', shareId }));
+      break;
+    } catch (error) {
+      const transient =
+        error?.name === 'AbortError' ||
+        error instanceof TypeError ||
+        /abort|network|timeout|超时|无法连接|暂时无法/i.test(error?.message || '');
+      if (attempt >= 1 || !transient) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+  }
   if (!Array.isArray(snapshot?.photos) || snapshot.photos.some((photo) => !photo.url)) {
     throw new Error('这份分享的照片暂时无法读取');
   }

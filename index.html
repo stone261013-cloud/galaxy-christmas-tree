@@ -9,6 +9,16 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="referrer" content="no-referrer" />
   <title>Galaxy Christmas Tree · 星河粒子圣诞树</title>
+  <meta name="description" content="写一句祝福、传几张照片，生成一棵可以分享给好友的 3D 星河粒子圣诞树。" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <!-- 分享卡片：微信/QQ/Twitter 抓的是这几条，缺了就只有一行标题 -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Galaxy Christmas Tree" />
+  <meta property="og:title" content="星河粒子圣诞树 · 写一句祝福，送给一个人" />
+  <meta property="og:description" content="3D 粒子圣诞树 + 自定义祝福 + 照片烟花，一键生成链接或二维码发给好友。" />
+  <meta property="og:image" content="https://zwxll.github.io/galaxy-christmas-tree/og-cover.jpg" />
+  <meta property="og:url" content="https://zwxll.github.io/galaxy-christmas-tree/" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/long-cang/index.css" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/great-vibes/index.css" media="print" onload="this.media='all'" />
@@ -161,6 +171,10 @@
         <button id="btn-photo-clear" class="tool-btn">清空</button>
         <button id="btn-tree-share" class="tool-btn">分享圣诞树</button>
         <button id="btn-tree-share-manage" class="tool-btn">管理分享</button>
+      </div>
+      <div id="shared-photo-actions" class="photo-modal-actions hidden">
+        <p class="shared-mode-note">这是好友分享的圣诞树，照片和祝福都不可修改。想做一棵自己的，点下面这个按钮。</p>
+        <a id="make-own-tree-inline" class="tool-btn active" href="./">制作我的圣诞树</a>
       </div>
       <p id="photo-modal-status" class="photo-modal-tip hidden" role="status"></p>
       <div id="photo-grid" class="photo-grid"></div>

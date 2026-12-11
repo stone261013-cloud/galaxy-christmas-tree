@@ -1,5 +1,20 @@
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { mediaPipeAssetLoader } from './MediaPipeAssetLoader.js';
+
+/*
+ * @mediapipe/tasks-vision 的 loader 有 300KB+，真正占流量的是随后的 wasm 与模型。
+ * 绝大多数访客只用触摸交互，不该为首屏付这份成本，所以改成用到时再 import()。
+ * 加载失败时清空缓存，允许用户重试。
+ */
+let visionModulePromise = null;
+function loadVision() {
+  if (!visionModulePromise) {
+    visionModulePromise = import('@mediapipe/tasks-vision').catch((err) => {
+      visionModulePromise = null;
+      throw err;
+    });
+  }
+  return visionModulePromise;
+}
 
 const FIREWORKS_GESTURES = [3, 2, 1];
 const FIREWORKS_POSE_HOLD_MS = 140;
@@ -143,6 +158,7 @@ export class HandController {
   async _resolveWasmFilenames() {
     if (this.resolvedWasmFiles) return this.resolvedWasmFiles;
     try {
+      const { FilesetResolver } = await loadVision();
       const fileset = await FilesetResolver.forVisionTasks('');
       const loaderFile = (fileset?.wasmLoaderPath || '').replace(/^\/+/, '') || 'vision_wasm_internal.js';
       const wasmFile = (fileset?.wasmBinaryPath || '').replace(/^\/+/, '') || 'vision_wasm_internal.wasm';
@@ -206,6 +222,7 @@ export class HandController {
       minTrackingConfidence: 0.55,
     });
 
+    const { HandLandmarker } = await loadVision();
     try {
       try {
         return await HandLandmarker.createFromOptions(vision, makeOpts('GPU'));

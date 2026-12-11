@@ -154,6 +154,9 @@ export class Experience {
     this.fpsFrames = 0;
     this.fpsWindowStart = performance.now();
     this.currentFps = 0;
+    this.qualityLocked = false;      // 用户手动选过画质后置 true，自动降档不再介入
+    this._autoQualityDone = false;   // 自动降档只做一次，避免来回抖
+    this._lowFpsStreak = 0;
 
     this.dragging = new Map();
     this.lastPinchDist = 0;
@@ -342,6 +345,26 @@ export class Experience {
       theme: this.targetTheme.name,
       fps: this.currentFps,
     });
+  }
+
+  /**
+   * 开场结束后如果持续掉帧，自动降一档画质。
+   * 只降一次、只降不乱升，用户手动选过画质就不再干预。
+   */
+  _maybeAutoDowngrade() {
+    if (this._autoQualityDone || this.qualityLocked) return;
+    if (this.elapsed < 3.5) return;
+    if (this.currentFps >= 38) {
+      this._lowFpsStreak = 0;
+      return;
+    }
+    this._lowFpsStreak += 1;
+    if (this._lowFpsStreak < 3) return; // 连续 1.5s 低于 38fps 才动手
+    this._autoQualityDone = true;
+    const order = ['high', 'medium', 'low'];
+    const next = order[order.indexOf(this.quality) + 1];
+    if (!next) return;
+    this.setQuality(next);
   }
 
   setTheme(themeId) {
@@ -819,7 +842,10 @@ export class Experience {
 
     const preset = QUALITY_PRESETS[this.quality] || QUALITY_PRESETS.medium;
     let dpr = Math.min(window.devicePixelRatio || 1, this.mobile ? Math.min(1.2, preset.maxDpr) : preset.maxDpr);
-    let maxDim = this.mobile ? 960 : preset.maxDim;
+    // 手机上以前固定 960，导致「流畅/标准/精细」只改粒子数、不改分辨率。
+    // 现在按档位给移动端的渲染上限，低端机才能真正轻下来。
+    const MOBILE_MAX_DIM = { low: 720, medium: 880, high: 960 };
+    let maxDim = this.mobile ? MOBILE_MAX_DIM[preset.id] || 880 : preset.maxDim;
     if (this.gesturePerformanceMode) {
       dpr = Math.min(dpr, this.mobile ? 0.95 : 1.15);
       maxDim = Math.min(maxDim, this.mobile ? 760 : 1280);
@@ -912,9 +938,23 @@ export class Experience {
     this._onContextLost = (e) => {
       e.preventDefault();
       this.active = false;
-      this.onError('图形上下文丢失，请刷新页面重新加载星河。');
+      this.onError('图形上下文丢失，正在自动恢复…');
+      // 3 秒内没等到 restored（真机上常见于显存被系统回收），才提示手动刷新
+      clearTimeout(this._restoreTimer);
+      this._restoreTimer = setTimeout(() => {
+        this.onError('图形上下文丢失后未能恢复，请刷新页面重新加载星河。');
+      }, 3000);
     };
     this.canvas.addEventListener('webglcontextlost', this._onContextLost);
+
+    // 浏览器把上下文还回来时重载页面：照片与祝福都存在 IndexedDB / localStorage 里，
+    // 重载后能原样恢复，比在业务代码里逐个重建纹理和 render target 更可靠。
+    this._onContextRestored = () => {
+      clearTimeout(this._restoreTimer);
+      this.onError('图形上下文已恢复，正在重新加载…');
+      setTimeout(() => location.reload(), 250);
+    };
+    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored);
 
     this._onPointerDown = (e) => {
       try {
@@ -1084,6 +1124,7 @@ export class Experience {
         this.fpsFrames = 0;
         this.fpsWindowStart = now;
         this._emitStatus();
+        this._maybeAutoDowngrade();
       }
     };
     this.rafId = requestAnimationFrame(tick);
@@ -1095,6 +1136,8 @@ export class Experience {
     window.removeEventListener('resize', this._onResize);
     document.removeEventListener('visibilitychange', this._onVisibility);
     this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored);
+    clearTimeout(this._restoreTimer);
     this.canvas.removeEventListener('pointerdown', this._onPointerDown);
     this.canvas.removeEventListener('pointermove', this._onPointerMove);
     this.canvas.removeEventListener('pointerup', this._onPointerUp);

@@ -1085,6 +1085,9 @@ export class TreeParticles {
     this.uniforms.u_densityNormalizer.value = clamp(Math.pow(0.75 / qualityScale, 0.55), 0.75, 2.15);
     this.uniforms.u_sizeBoost.value = sizeBoost;
 
+    // 换档会重建全部属性。先 dispose 一次，否则旧的 WebGLBuffer 不会被回收
+    // （three 的 setAttribute 只是覆盖引用，每切一次档显存就涨 4~15MB）。
+    this.geometry.dispose();
     this.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     this.geometry.setAttribute('aScatterPos', new THREE.Float32BufferAttribute(scatterPositions, 3));
     this.geometry.setAttribute('aColorSpec', new THREE.Float32BufferAttribute(colorSpecs, 3));

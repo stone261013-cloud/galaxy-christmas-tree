@@ -164,6 +164,19 @@ body.landscape-rotated #scene {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
 }
 
+/*
+ * 触摸设备上关掉工具栏的 backdrop-filter：画布是全屏逐帧动画，
+ * 每次合成都要对工具栏背后的区域重算一次模糊，移动端能吃掉 10%~20% 的帧预算。
+ * 用更高不透明度的纯色替代，视觉差异很小。
+ */
+@media (pointer: coarse) {
+  .toolbar {
+    background: rgba(14, 10, 20, 0.82);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 .toolbar-restore {
   position: fixed;
   right: calc(clamp(10px, calc(2 * var(--view-w)), 24px) + 40px);
@@ -732,7 +745,6 @@ select:focus-visible,
   .quality-wrap,
   .status,
   .brand-mark,
-  body.shared-mode #make-own-tree,
   body.shared-mode #btn-reset {
     display: none !important;
   }
@@ -920,6 +932,14 @@ select:focus-visible,
 
 .photo-modal-actions .tool-btn {
   border-color: rgba(255, 232, 204, 0.16);
+}
+
+/* 分享页照片弹窗里的说明文案，占满一行，按钮换到下一行 */
+.shared-mode-note {
+  flex: 1 0 100%;
+  margin: 0 0 2px;
+  font: 400 12px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: rgba(246, 235, 224, 0.72);
 }
 
 .tree-share-dialog {

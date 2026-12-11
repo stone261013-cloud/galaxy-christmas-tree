@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BlessingFinale } from '../src/ui/BlessingFinale.js';
-import { Controls } from '../src/ui/Controls.js';
+import { Controls, blessingConfig } from '../src/ui/Controls.js';
 import { sanitizeManifest } from '../supabase/functions/tree-share/validation.mjs';
 
 test('keeps optional firework text in shared blessings and bounds both fields', () => {
@@ -87,6 +87,8 @@ test('the show without photos mixes single and consecutive bursts half a second 
 
 function mockOpening(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  // 开场祝福信默认关闭，这里的用例专门测这个功能，显式打开
+  blessingConfig.introEnabled = true;
   const element = () => ({
     children: [],
     textContent: '',
@@ -146,18 +148,18 @@ test('fades the blessing for three seconds after the last character before start
   assert.equal(controls.experience.startCountdown.mock.callCount(), 0);
 });
 
-test('keeps the default opening blessing and skips automatic fireworks on an empty first visit', async (t) => {
+test('shows no opening blessing and skips automatic fireworks on an empty first visit', async (t) => {
   const controls = mockOpening(t);
   controls.blessing = controls._loadBlessing();
+  assert.deepEqual(controls.blessing.lines, []);
   const playback = [];
   controls.onOpeningPlaybackChange = () => playback.push(controls.openingPlaying);
   await controls.playIntroPoetry();
-  t.mock.timers.tick(3000);
-  assert.ok(controls.poetryLinesEl.children[0].textContent.length > 0);
-  t.mock.timers.tick(3000);
+  t.mock.timers.tick(6000);
   await Promise.resolve();
+  assert.equal(controls.poetryLinesEl.children.length, 0);
   assert.equal(controls.finale.play.mock.callCount(), 0);
-  assert.deepEqual(playback, [true, false]);
+  assert.deepEqual(playback, []);
 });
 
 test('cancelling the opening stops its playback and pending fireworks', async (t) => {
