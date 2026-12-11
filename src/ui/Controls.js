@@ -120,6 +120,11 @@ export class Controls {
     this.syncFullscreenUI();
     this.syncSoundUI();
     this.sound?.setOnChange?.(() => this.syncSoundUI());
+    // 微信内置浏览器：分享页里观众只负责看，工具栏上的「照片」「制作我的圣诞树」是噪音
+    if (/MicroMessenger/i.test(navigator.userAgent || '')) {
+      document.body.classList.add('is-wechat');
+    }
+
     if (sharedTree) {
       document.body.classList.add('shared-mode');
       this.experience.setTheme(sharedTree.themeId);

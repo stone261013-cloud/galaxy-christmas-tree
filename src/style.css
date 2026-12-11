@@ -934,6 +934,11 @@ select:focus-visible,
   border-color: rgba(255, 232, 204, 0.16);
 }
 
+/* 微信里打开分享页：观众只看树，隐藏「照片」与「制作我的圣诞树」两个入口 */
+body.shared-mode.is-wechat #btn-photos,
+body.shared-mode.is-wechat #make-own-tree {
+  display: none !important;
+}
 /* 分享页照片弹窗里的说明文案，占满一行，按钮换到下一行 */
 .shared-mode-note {
   flex: 1 0 100%;
