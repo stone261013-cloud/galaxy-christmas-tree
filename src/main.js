@@ -89,6 +89,7 @@ async function start() {
     onFireworkSound: (type, detail) => sound.playFireworkEvent(type, detail),
     onFirstFrame: () => {
       sound.markSceneReady();
+      sound.warmUpMusic();
       setTimeout(() => {
         if (sound.isPendingUnlock) controls?.showAutoplayHint();
       }, 180);

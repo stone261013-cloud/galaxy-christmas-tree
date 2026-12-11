@@ -614,3 +614,36 @@ test('the configured default track exists and setTrackById switches to it', () =
   assert.equal(engine.setTrackById('no-such-track'), false);
   assert.equal(engine.currentTrack.id, 'thousandWinters');
 });
+test('warmUpMusic preloads the default mp3 before any user gesture', () => {
+  const created = [];
+  class FakeAudio {
+    constructor() {
+      this.loop = false;
+      this.preload = '';
+      this.playsInline = false;
+      this.src = '';
+      this.loaded = 0;
+      created.push(this);
+    }
+    load() { this.loaded += 1; }
+    play() { return Promise.resolve(); }
+    pause() {}
+  }
+  const previousAudio = globalThis.Audio;
+  globalThis.Audio = FakeAudio;
+  try {
+    const engine = new SoundEngine();
+    engine.setTrackById(DEFAULT_TRACK_ID);
+    assert.equal(engine.warmUpMusic(), true);
+    assert.equal(created.length, 1);
+    assert.match(created[0].src, /1000-winters\.mp3$/);
+    assert.equal(created[0].preload, 'auto');
+    assert.equal(created[0].loaded, 1);
+    // 再次预热不应重复创建元素
+    engine.warmUpMusic();
+    assert.equal(created.length, 1);
+  } finally {
+    if (previousAudio) globalThis.Audio = previousAudio;
+    else delete globalThis.Audio;
+  }
+});

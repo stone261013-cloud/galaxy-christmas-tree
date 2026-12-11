@@ -398,13 +398,17 @@ export class SoundEngine {
    */
   _startFileMusic(track) {
     if (typeof Audio === 'undefined' || !this.ctx) return;
-    let audio = this._fileAudio;
-    if (!audio) {
-      audio = new Audio();
+    if (!this._fileAudio) {
+      const audio = new Audio();
       audio.loop = true;
       audio.preload = 'auto';
       audio.playsInline = true;
       this._fileAudio = audio;
+    }
+    const audio = this._fileAudio;
+
+    // 预热阶段可能已经建好了 <audio>，这里只补接入增益节点这一步
+    if (!this._fileSource) {
       try {
         this._fileSource = this.ctx.createMediaElementSource(audio);
         this._fileSource.connect(this.musicGain);
@@ -414,8 +418,8 @@ export class SoundEngine {
     }
     if (!this._fileSource) audio.volume = 0.6;
 
-    const base = globalThis.location?.href || 'http://localhost/';
-    const url = new URL(track.src, base).href;
+    const baseUrl = globalThis.location?.href || 'http://localhost/';
+    const url = new URL(track.src, baseUrl).href;
     if (audio.src !== url) audio.src = url;
     this.fileMusic = audio;
     const started = audio.play();
@@ -590,6 +594,34 @@ export class SoundEngine {
     }
     this._emitChange();
     return this.isPlaying;
+  }
+
+  /**
+   * 预热默认曲目的音频：提前把字节拉进缓冲区，
+   * 用户第一次点开音乐时就不用等 TTFB 和首段缓冲了。
+   */
+  warmUpMusic() {
+    const track = this.currentTrack;
+    if (!track?.src || typeof Audio === 'undefined') return false;
+    const conn = globalThis.navigator?.connection;
+    if (conn?.saveData || conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g') return false;
+
+    if (!this._fileAudio) {
+      const audio = new Audio();
+      audio.loop = true;
+      audio.preload = 'auto';
+      audio.playsInline = true;
+      this._fileAudio = audio;
+    }
+    const baseUrl = globalThis.location?.href || 'http://localhost/';
+    const url = new URL(track.src, baseUrl).href;
+    if (this._fileAudio.src !== url) {
+      this._fileAudio.src = url;
+      try {
+        this._fileAudio.load();
+      } catch {}
+    }
+    return true;
   }
 
   /** 按 id 指定当前曲目（用于配置默认播放），返回是否切换成功 */
