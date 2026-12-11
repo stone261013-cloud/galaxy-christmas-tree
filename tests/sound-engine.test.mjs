@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CHRISTMAS_TRACKS } from '../src/config/tracks.js';
+import { CHRISTMAS_TRACKS, DEFAULT_TRACK_ID } from '../src/config/tracks.js';
 import { SoundEngine } from '../src/audio/SoundEngine.js';
 import { PhotoFireworks, sampleFireworkImage } from '../src/scene/PhotoFireworks.js';
 import { BlessingFinale } from '../src/ui/BlessingFinale.js';
@@ -152,6 +152,9 @@ test('SoundEngine schedules bell melody, warm pad + bass every 8 steps, 5800Hz s
 
   const engine = new SoundEngine();
   t.after(() => engine.dispose());
+
+  // 这条用例逐拍校验合成曲目的发声，所以先切回第一首合成曲
+  engine.currentTrackIdx = 0;
 
   const unlocked = await engine.unlock();
   assert.equal(unlocked, true);
@@ -599,4 +602,15 @@ test('plays a real-audio track through an <audio> element and stops it on pause'
   engine.stopMusicPlayback();
   assert.equal(created[0].paused, true);
   assert.equal(engine.fileMusic, null);
+});
+test('the configured default track exists and setTrackById switches to it', () => {
+  assert.equal(CHRISTMAS_TRACKS.some((track) => track.id === DEFAULT_TRACK_ID && track.src), true);
+  assert.equal(DEFAULT_TRACK_ID, 'thousandWinters');
+
+  const engine = new SoundEngine();
+  assert.equal(engine.setTrackById(DEFAULT_TRACK_ID), true);
+  assert.equal(engine.currentTrack.id, 'thousandWinters');
+  assert.match(engine.currentTrack.src, /1000-winters\.mp3$/);
+  assert.equal(engine.setTrackById('no-such-track'), false);
+  assert.equal(engine.currentTrack.id, 'thousandWinters');
 });

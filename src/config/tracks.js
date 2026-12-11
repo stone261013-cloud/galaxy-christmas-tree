@@ -1,4 +1,7 @@
 // 3 首可切换内置圣诞曲目（C 大调，每小节 8 拍对齐和弦铺底与低音）
+// 默认播放的曲目：进场解锁音频后先放这首（想换回合成曲目改成 'jingleBells'）
+export const DEFAULT_TRACK_ID = 'thousandWinters';
+
 export const CHRISTMAS_TRACKS = [
   {
     id: 'jingleBells',

@@ -592,6 +592,17 @@ export class SoundEngine {
     return this.isPlaying;
   }
 
+  /** 按 id 指定当前曲目（用于配置默认播放），返回是否切换成功 */
+  setTrackById(id) {
+    const index = CHRISTMAS_TRACKS.findIndex((track) => track.id === id);
+    if (index < 0) return false;
+    if (index === this.currentTrackIdx) return true;
+    this.currentTrackIdx = index;
+    this.noteStep = 0;
+    if (this.musicTimer || this.fileMusic) this.startMusicPlayback();
+    this._emitChange();
+    return true;
+  }
   async nextTrack() {
     this.currentTrackIdx = (this.currentTrackIdx + 1) % CHRISTMAS_TRACKS.length;
     this.noteStep = 0;

@@ -4,6 +4,7 @@ import { HandController } from './interaction/HandController.js';
 import { Controls } from './ui/Controls.js';
 import { setupMobileLandscape } from './ui/MobileLandscape.js';
 import { SoundEngine } from './audio/SoundEngine.js';
+import { DEFAULT_TRACK_ID } from './config/tracks.js';
 import { PhotoStore } from './storage/PhotoStore.js';
 import { readTreeShare, treeShareUrl } from './storage/TreeShare.js';
 
@@ -50,6 +51,7 @@ function showFatalError(msg) {
 
 async function start() {
   const sound = new SoundEngine({ deferStart: true });
+  sound.setTrackById(DEFAULT_TRACK_ID);
   const tryUnlockAudio = (e) => {
     if (e.target?.closest?.('#btn-sound, #btn-music-next')) return;
     sound.unlock({ fromGesture: true });
