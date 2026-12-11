@@ -30,6 +30,9 @@ export class SoundEngine {
     this.currentTrackIdx = 0;
     this.noteStep = 0;
     this.musicTimer = 0;
+    this.fileMusic = null;      // 正在播放的 <audio>（真实音频曲目）
+    this._fileAudio = null;
+    this._fileSource = null;
     this.suspendedByPage = false;
 
     this.ctx = null;
@@ -134,7 +137,7 @@ export class SoundEngine {
       this.ctx = ctx;
 
       ctx.addEventListener?.('statechange', () => {
-        if (this.enabled && this.readyToPlay && ctx.state === 'running' && !this.suspendedByPage && !this.musicTimer) {
+        if (this.enabled && this.readyToPlay && ctx.state === 'running' && !this.suspendedByPage && !this.musicTimer && !this.fileMusic) {
           this.startMusicPlayback();
         } else {
           this._emitChange();
@@ -357,6 +360,15 @@ export class SoundEngine {
     if (!this.enabled || !this.readyToPlay || this.suspendedByPage || !this.ctx || this.ctx.state !== 'running') return;
 
     const track = this.currentTrack;
+
+    // 有 src 的曲目走真实音频文件（经由 musicGain，淡入淡出与闪避都复用同一条链路）
+    if (track.src) {
+      this._startFileMusic(track);
+      this._scheduleFireworkPreload();
+      this._emitChange();
+      return;
+    }
+
     const tick = () => {
       if (!this.enabled || this.suspendedByPage || !this.ctx || this.ctx.state !== 'running') return;
       const freq = track.melody[this.noteStep % track.melody.length];
@@ -380,10 +392,46 @@ export class SoundEngine {
     this._emitChange();
   }
 
+  /**
+   * 播放真实音频文件（mp3）。用 <audio> 走 createMediaElementSource 接进 musicGain，
+   * 这样静音、闪避（放烟花时压低音乐）和主音量都跟合成曲目共用一套逻辑。
+   */
+  _startFileMusic(track) {
+    if (typeof Audio === 'undefined' || !this.ctx) return;
+    let audio = this._fileAudio;
+    if (!audio) {
+      audio = new Audio();
+      audio.loop = true;
+      audio.preload = 'auto';
+      audio.playsInline = true;
+      this._fileAudio = audio;
+      try {
+        this._fileSource = this.ctx.createMediaElementSource(audio);
+        this._fileSource.connect(this.musicGain);
+      } catch {
+        this._fileSource = null;
+      }
+    }
+    if (!this._fileSource) audio.volume = 0.6;
+
+    const base = globalThis.location?.href || 'http://localhost/';
+    const url = new URL(track.src, base).href;
+    if (audio.src !== url) audio.src = url;
+    this.fileMusic = audio;
+    const started = audio.play();
+    if (started?.catch) started.catch(() => {});
+  }
+
   stopMusicPlayback() {
     if (this.musicTimer) {
       globalThis.clearInterval(this.musicTimer);
       this.musicTimer = 0;
+    }
+    if (this.fileMusic) {
+      try {
+        this.fileMusic.pause();
+      } catch {}
+      this.fileMusic = null;
     }
   }
 
@@ -509,7 +557,7 @@ export class SoundEngine {
     this.readyToPlay = true;
     if (!this.enabled || this.suspendedByPage) return;
     if (this.ctx?.state === 'running') {
-      if (!this.musicTimer) this.startMusicPlayback();
+      if (!this.musicTimer && !this.fileMusic) this.startMusicPlayback();
       return;
     }
     this.unlock({ fromGesture: false });
@@ -537,7 +585,7 @@ export class SoundEngine {
       }
     }
     if (!this.enabled || this.suspendedByPage) return false;
-    if (this.readyToPlay && ctx?.state === 'running' && !this.musicTimer) {
+    if (this.readyToPlay && ctx?.state === 'running' && !this.musicTimer && !this.fileMusic) {
       this.startMusicPlayback();
     }
     this._emitChange();
@@ -551,7 +599,7 @@ export class SoundEngine {
     this.readyToPlay = true;
     this.stopMusicPlayback();
     await this.unlock({ fromGesture: true });
-    if (this.enabled && this.ctx?.state === 'running' && !this.musicTimer) {
+    if (this.enabled && this.ctx?.state === 'running' && !this.musicTimer && !this.fileMusic) {
       this.startMusicPlayback();
     }
     this._emitChange();

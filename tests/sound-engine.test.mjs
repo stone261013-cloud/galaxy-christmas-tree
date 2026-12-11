@@ -109,21 +109,26 @@ function createFakeAudioContextClass(log) {
   };
 }
 
-test('CHRISTMAS_TRACKS defines the 3 switchable tracks with exact tempos, sleighBell flags, and aligned bars', () => {
-  assert.equal(CHRISTMAS_TRACKS.length, 3);
+test('CHRISTMAS_TRACKS defines 3 synth tracks plus one real-audio track, with aligned bars', () => {
+  const synth = CHRISTMAS_TRACKS.filter((track) => !track.src);
+  const audioTracks = CHRISTMAS_TRACKS.filter((track) => track.src);
+
+  assert.equal(synth.length, 3);
+  assert.equal(audioTracks.length, 1);
   assert.deepEqual(
-    CHRISTMAS_TRACKS.map((t) => [t.tempoMs, t.sleighBell]),
+    synth.map((t) => [t.tempoMs, t.sleighBell]),
     [
       [250, true],
       [360, false],
       [265, true],
     ]
   );
-  assert.match(CHRISTMAS_TRACKS[0].name, /Jingle Bells Pop/);
-  assert.match(CHRISTMAS_TRACKS[1].name, /Silent Night Starlight/);
-  assert.match(CHRISTMAS_TRACKS[2].name, /We Wish You Swing/);
+  assert.match(synth[0].name, /Jingle Bells Pop/);
+  assert.match(synth[1].name, /Silent Night Starlight/);
+  assert.match(synth[2].name, /We Wish You Swing/);
+  assert.match(audioTracks[0].src, /\.mp3$/);
 
-  for (const track of CHRISTMAS_TRACKS) {
+  for (const track of synth) {
     assert.equal(track.melody.length % 8, 0);
     const bars = track.melody.length / 8;
     assert.equal(track.chords.length, bars);

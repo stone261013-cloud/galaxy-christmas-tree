@@ -126,4 +126,10 @@ export const CHRISTMAS_TRACKS = [
       110.00, 130.81, 174.61, 130.81,
     ],
   },
+  {
+    // 真实音频文件：不走合成，直接播 mp3（懒加载，第一次切到它才会下载）
+    id: 'thousandWinters',
+    name: '❄️ 1000 winters',
+    src: './audio/1000-winters.mp3',
+  },
 ];
