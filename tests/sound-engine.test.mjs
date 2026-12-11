@@ -555,3 +555,48 @@ test('iOS unlock configures playback audioSession, resumes interrupted state, an
   assert.match(htmlPlays[0].src, /^data:audio\/wav;base64,/);
   assert.equal(engineB.isPlaying, true);
 });
+
+test('plays a real-audio track through an <audio> element and stops it on pause', async (t) => {
+  const log = { instances: [], oscillators: [], filters: [], buffersStarted: 0 };
+  globalThis.AudioContext = createFakeAudioContextClass(log);
+  globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+  const created = [];
+  class FakeAudio {
+    constructor() {
+      this.loop = false;
+      this.preload = '';
+      this.playsInline = false;
+      this.volume = 1;
+      this.paused = true;
+      this.src = '';
+      created.push(this);
+    }
+    play() { this.paused = false; this.plays = (this.plays || 0) + 1; return Promise.resolve(); }
+    pause() { this.paused = true; }
+  }
+  globalThis.Audio = FakeAudio;
+  t.after(() => {
+    delete globalThis.AudioContext;
+    delete globalThis.localStorage;
+    delete globalThis.Audio;
+  });
+
+  const engine = new SoundEngine();
+  t.after(() => engine.dispose());
+  await engine.unlock();
+
+  const idx = CHRISTMAS_TRACKS.findIndex((track) => track.src);
+  assert.ok(idx > -1, '应当存在一首真实音频曲目');
+  engine.currentTrackIdx = idx;
+  engine.startMusicPlayback();
+
+  assert.equal(created.length, 1);
+  assert.match(created[0].src, /1000-winters\.mp3$/);
+  assert.equal(created[0].loop, true);
+  assert.equal(created[0].paused, false);
+  assert.equal(engine.fileMusic, created[0]);
+
+  engine.stopMusicPlayback();
+  assert.equal(created[0].paused, true);
+  assert.equal(engine.fileMusic, null);
+});
