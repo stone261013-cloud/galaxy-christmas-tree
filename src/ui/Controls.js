@@ -1,7 +1,7 @@
 import { THEMES, THEME_ORDER } from '../config/themes.js';
+import { features } from '../config/features.js';
 import { normalizeImageFile } from '../storage/PhotoStore.js';
 import { MAX_SHARE_PHOTOS, treeShareUrl } from '../storage/TreeShare.js';
-import { TreeShareDialog } from './TreeShareDialog.js';
 import { BlessingFinale } from './BlessingFinale.js';
 import {
   getFullscreenElement,
@@ -143,13 +143,24 @@ export class Controls {
       this.refreshPhotoUI();
     } else {
       this.storedPhotosReady = this._loadStoredPhotos();
-      new TreeShareDialog(() => ({
-        greeting: this.savedGreeting,
-        blessing: this.blessing,
-        themeId: this.experience.themeId,
-        photos: this.experience.photoWall.items.map((photo) => photo.dataUrl),
-        captureTree: () => this.experience.captureTreePosterFrame(),
-      }));
+      if (features.cloudShare) {
+        // 分享模块（含 qrcode）按需加载：关掉云分享时这些代码不会进首屏
+        import('./TreeShareDialog.js')
+          .then(({ TreeShareDialog }) => {
+            new TreeShareDialog(() => ({
+              greeting: this.savedGreeting,
+              blessing: this.blessing,
+              themeId: this.experience.themeId,
+              photos: this.experience.photoWall.items.map((photo) => photo.dataUrl),
+              captureTree: () => this.experience.captureTreePosterFrame(),
+            }));
+          })
+          .catch(() => {});
+      } else {
+        // 云端分享写的是原作者自建的 Supabase 项目，自建副本默认不启用
+        document.getElementById('btn-tree-share')?.classList.add('hidden');
+        document.getElementById('btn-tree-share-manage')?.classList.add('hidden');
+      }
     }
 
     this.setToolbarHidden(true);
