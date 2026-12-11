@@ -1,0 +1,8 @@
+name = "tree-share"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# 圣诞树分享的后端：KV 存快照 + 照片（data URL），90 天自动过期
+[[kv_namespaces]]
+binding = "TREE_SHARE"
+id = "96362a33de4d44028dccecd1efc3cb3c"

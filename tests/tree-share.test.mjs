@@ -22,70 +22,84 @@ function newStorage() {
   };
 }
 
-test('publishes the selected tree, uploads each new file once and skips reusable photos', async () => {
-  const calls = [];
-  const request = async (input) => {
-    calls.push(input);
-    if (input.action === 'begin') {
-      const manifest = sanitizeManifest(input.manifest, input.shareId);
-      assert.equal(manifest.greeting, greeting);
-      assert.deepEqual(manifest.blessing, snapshot.blessing);
-      assert.equal(manifest.themeId, 'auroraIce');
-      assert.deepEqual(manifest.photos.map((photo) => photo.fileId), ['photo-1', 'photo-1', 'photo-2']);
-      assert.equal(manifest.files[0].sha256, 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-      return { uploadedIds: ['photo-1'] };
-    }
-    if (input.action === 'finish') return { shareId: input.shareId };
+
+test('publishes the tree as a single row and compresses each photo first', async () => {
+  const posts = [];
+  const fetchImpl = async (url, init) => {
+    posts.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    return { ok: true, status: 201, text: async () => '' };
   };
-  const shareId = await createTreeShare({ ...snapshot, photos: [photoA, photoA, photoB] }, {
-    ...settings, storage: newStorage(), request,
+  const compressed = [];
+  const shareId = await createTreeShare({ ...snapshot, photos: [photoA, photoB] }, {
+    compress: async (url) => { compressed.push(url); return 'data:image/jpeg;base64,c21hbGw='; },
+    fetchImpl,
   });
-  assert.deepEqual(calls.map((call) => call.action), ['begin', 'upload', 'finish']);
-  assert.equal(calls[1].fileId, 'photo-2');
-  assert.equal(calls[1].dataUrl, photoB);
-  assert.equal(calls[2].shareId, shareId);
-  assert.match(calls[0].browserKey, /^[a-f0-9]{64}$/);
-  assert.match(calls[0].managementKey, /^[a-f0-9]{64}$/);
+  assert.match(shareId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.deepEqual(compressed, [photoA, photoB]);
+  assert.equal(posts.length, 1);
+  assert.match(posts[0].url, /\/rest\/v1\/tree_shares$/);
+  assert.equal(posts[0].body.id, shareId);
+  assert.equal(posts[0].body.snapshot.greeting, greeting);
+  assert.equal(posts[0].body.snapshot.themeId, 'auroraIce');
+  assert.deepEqual(posts[0].body.snapshot.blessing, snapshot.blessing);
+  assert.equal(posts[0].body.snapshot.photos.length, 2);
+  assert.ok(posts[0].headers.apikey, '必须带 apikey');
 });
 
-test('after an ambiguous finish, retries the same session without losing the published link', async () => {
-  const storage = newStorage();
-  const requested = [];
-  let published = false;
-  const request = async (input) => {
-    requested.push([input.action, input.shareId]);
-    if (input.action === 'begin') return { uploadedIds: published ? ['photo-1'] : [] };
-    if (input.action === 'finish') {
-      if (!published) {
-        published = true;
-        throw new Error('连接中断');
-      }
-      return { shareId: input.shareId };
-    }
-  };
-  const share = { ...snapshot, photos: [photoA] };
-  const options = { ...settings, storage, request };
-  await assert.rejects(createTreeShare(share, options), /连接中断/);
-  const shareId = await createTreeShare(share, options);
-  assert.deepEqual(requested, [
-    ['begin', shareId], ['upload', shareId], ['finish', shareId],
-    ['begin', shareId], ['finish', shareId],
-  ]);
-  const newId = await createTreeShare(share, options);
-  assert.notEqual(newId, shareId);
+test('refuses more photos than the limit before touching the network', async () => {
+  let called = false;
+  await assert.rejects(
+    createTreeShare({ ...snapshot, photos: new Array(MAX_SHARE_PHOTOS + 1).fill(photoA) }, {
+      compress: async () => photoA,
+      fetchImpl: async () => { called = true; return { ok: true, status: 201, text: async () => '' }; },
+    }),
+    new RegExp('最多选择 ' + MAX_SHARE_PHOTOS + ' 张照片')
+  );
+  assert.equal(called, false);
 });
 
-test('reads a link without touching browser credentials and keeps the GitHub Pages subpath', async () => {
+test('reads a share back as data URLs and keeps the GitHub Pages subpath in links', async () => {
   const shareId = '95c39200-6ebb-4ee8-8fd1-fc323b236d3b';
-  const url = treeShareUrl(shareId, 'https://example.com/galaxy-christmas-tree/?old=1#photos');
-  assert.equal(url, 'https://example.com/galaxy-christmas-tree/?s=' + shareId);
-  const complete = { ...snapshot, photos: [{ id: 'photo-1-0', url: 'https://img.example/a.jpg' }] };
-  const read = await readTreeShare(shareId, { request: async (input) => {
-    assert.deepEqual(input, { action: 'read', shareId });
-    return { snapshot: complete };
-  } });
-  assert.deepEqual(read, complete);
+  assert.equal(
+    treeShareUrl(shareId, 'https://example.com/galaxy-christmas-tree/?old=1#photos'),
+    'https://example.com/galaxy-christmas-tree/?s=' + shareId
+  );
+  const fetchImpl = async (url) => {
+    assert.match(url, new RegExp('id=eq\\.' + shareId));
+    assert.match(url, /select=snapshot/);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{
+        snapshot: { greeting, themeId: 'auroraIce', blessing: snapshot.blessing, photos: [photoA, photoB] },
+      }],
+    };
+  };
+  const read = await readTreeShare(shareId, { fetchImpl });
+  assert.equal(read.greeting, greeting);
+  assert.equal(read.themeId, 'auroraIce');
+  assert.deepEqual(read.photos, [
+    { id: shareId + '-0', url: photoA },
+    { id: shareId + '-1', url: photoB },
+  ]);
 });
+
+test('reports friendly errors for a malformed id or a missing share', async () => {
+  await assert.rejects(readTreeShare('not-a-uuid', {}), /分享链接无效/);
+  await assert.rejects(
+    readTreeShare('95c39200-6ebb-4ee8-8fd1-fc323b236d3b', {
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => [] }),
+    }),
+    /此分享链接已失效/
+  );
+  await assert.rejects(
+    readTreeShare('95c39200-6ebb-4ee8-8fd1-fc323b236d3b', {
+      fetchImpl: async () => ({ ok: false, status: 500 }),
+    }),
+    /分享服务暂时不可用/
+  );
+});
+
 
 test('begin filters out missing storage objects from uploadedIds and keeps existing ones', async () => {
   const shareId = '95c39200-6ebb-4ee8-8fd1-fc323b236d3b';
@@ -357,39 +371,6 @@ test('validateJpeg rejects missing DQT before SOS, quantizer > 3, and dimensions
   await assert.rejects(validateJpeg(oversized), /照片尺寸需在 900px 以内/);
 });
 
-test('shares and reads a tree cleanly with zero photos', async () => {
-  const calls = [];
-  const request = async (input) => {
-    calls.push(input);
-    if (input.action === 'begin') {
-      const manifest = sanitizeManifest(input.manifest, input.shareId);
-      assert.equal(manifest.photos.length, 0);
-      assert.equal(manifest.files.length, 0);
-      assert.equal(manifest.totalBytes, 0);
-      return { uploadedIds: [] };
-    }
-    if (input.action === 'finish') return { shareId: input.shareId };
-    if (input.action === 'read') {
-      return {
-        snapshot: {
-          version: 1,
-          greeting,
-          blessing: snapshot.blessing,
-          themeId: 'auroraIce',
-          photos: [],
-        },
-      };
-    }
-  };
-
-  const shareId = await createTreeShare({ ...snapshot, photos: [] }, {
-    ...settings, storage: newStorage(), request,
-  });
-  assert.deepEqual(calls.map((c) => c.action), ['begin', 'finish']);
-
-  const read = await readTreeShare(shareId, { request });
-  assert.deepEqual(read.photos, []);
-});
 
 test('handleTreeShareAction read with zero photos returns empty photos without signing URLs', async () => {
   const shareId = '95c39200-6ebb-4ee8-8fd1-fc323b236d3b';
@@ -448,8 +429,8 @@ test('sanitizeManifest rejects empty photos paired with non-empty files', () => 
   );
 });
 
-test('enforces maximum of 25 photos per share on client and server manifest', async () => {
-  assert.equal(MAX_SHARE_PHOTOS, 25);
+test('client caps shares at 12 photos while the server manifest keeps 25', async () => {
+  assert.equal(MAX_SHARE_PHOTOS, 12);
   assert.equal(MAX_PHOTOS, 25);
 
   const shareId = '95c39200-6ebb-4ee8-8fd1-fc323b236d3b';
@@ -475,17 +456,6 @@ test('enforces maximum of 25 photos per share on client and server manifest', as
         shareId
       ),
     /25 张上限/
-  );
-
-  await assert.rejects(
-    createTreeShare({ ...snapshot, photos: new Array(26).fill(photoA) }, {
-      ...settings,
-      storage: newStorage(),
-      request: async () => {
-        throw new Error('should not call request');
-      },
-    }),
-    /25 张照片/
   );
 });
 
